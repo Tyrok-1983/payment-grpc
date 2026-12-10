@@ -1,0 +1,99 @@
+syntax = "proto3";
+
+package payment.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_package = "com.example.payment.v1";
+option java_outer_classname = "PaymentContractProto";
+
+// Контракт сервиса учёта платежей. Эволюция схемы: новые поля - только с новыми
+// номерами; удалённые поля резервируются, ломающие правки ловит buf breaking в CI.
+// Суммы - в минорных единицах (копейках), int64 исключает ошибки округления.
+
+message CreatePaymentRequest {
+  string tenant_id = 1 [(buf.validate.field).string.min_len = 1];
+  string currency = 2 [(buf.validate.field).string.pattern = "^[A-Z]{3}$"];
+  int64 amount_minor = 3 [(buf.validate.field).int64.gt = 0];
+  string description = 4 [(buf.validate.field).string.max_len = 256];
+  // Эволюция v1 -> v2: поле добавлено с НОВЫМ номером 5,
+  // старые клиенты продолжают работать без пересборки.
+  string correlation_id = 5;
+
+  // Ранее существовало поле tenant_code (номер 7), удалено без ломки;
+  // номер зарезервирован - переиспользовать нельзя (buf breaking + reserved).
+  reserved 7;
+  reserved "tenant_code";
+}
+
+message CreatePaymentResponse {
+  // idempotency key, под которым операция принята в inbox
+  string request_id = 1;
+  // PENDING = принято в inbox; COMPLETED = повтор того же ключа, результат сохранён
+  PaymentStatus status = 2;
+  string payment_id = 3;
+}
+
+message GetPaymentRequest {
+  string payment_id = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+enum PaymentStatus {
+  PAYMENT_STATUS_UNSPECIFIED = 0;
+  PAYMENT_STATUS_PENDING = 1;
+  PAYMENT_STATUS_COMPLETED = 2;
+  PAYMENT_STATUS_FAILED = 3;
+}
+
+message Payment {
+  string payment_id = 1;
+  string tenant_id = 2;
+  string currency = 3;
+  int64 amount_minor = 4;
+  PaymentStatus status = 5;
+  google.protobuf.Timestamp created_at = 6;
+}
+
+message ListPaymentEventsRequest {
+  string payment_id = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message PaymentEvent {
+  string payment_id = 1;
+  string event_type = 2;
+  google.protobuf.Timestamp occurred_at = 3;
+  string payload_json = 4;
+}
+
+message LiveStatusCommand {
+  enum Type {
+    TYPE_UNSPECIFIED = 0;
+    // Открытие потока = подписка на статусы тенанта из контекста
+    TYPE_SUBSCRIBE = 1;
+    // Отписка; поток закрывается с onCompleted
+    TYPE_UNSUBSCRIBE = 2;
+  }
+  Type type = 1;
+  string request_id = 2;
+}
+
+message OperationStatus {
+  string request_id = 1;
+  PaymentStatus status = 2;
+  string payment_id = 3;
+  google.protobuf.Timestamp updated_at = 4;
+}
+
+service PaymentService {
+  // Идемпотентный приём платежа (durable inbox).
+  // Обязательный metadata-заголовок: x-idempotency-key (клиентский request id).
+  // Ретрай после таймаута с тем же ключом возвращает сохранённый результат.
+  rpc CreatePayment(CreatePaymentRequest) returns (CreatePaymentResponse);
+  rpc GetPayment(GetPaymentRequest) returns (Payment);
+  // Server streaming: история событий платежа.
+  rpc ListPaymentEvents(ListPaymentEventsRequest) returns (stream PaymentEvent);
+  // Bidirectional streaming: командный канал и live-статусы принятых операций.
+  rpc LiveStatus(stream LiveStatusCommand) returns (stream OperationStatus);
+}

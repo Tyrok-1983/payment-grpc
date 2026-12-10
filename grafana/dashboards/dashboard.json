@@ -1,0 +1,31 @@
+{
+  "title": "Payment Service",
+  "uid": "payment-grpc",
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Inbox depth",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "targets": [{"expr": "payment_inbox_depth"}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Processed rate",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "targets": [{"expr": "rate(payment_inbox_processed_total[1m])"}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Client degradation",
+      "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+      "targets": [{"expr": "rate(payment_client_degraded_total[1m])"}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Reconcile mismatches",
+      "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8},
+      "targets": [{"expr": "payment_reconcile_mismatch_total"}]
+    }
+  ]
+}

@@ -1,0 +1,104 @@
+spring:
+  application:
+    name: payment-service
+  sql:
+    init:
+      mode: always
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:5432/payment
+    username: ${POSTGRES_USER:payment}
+    password: ${POSTGRES_PASSWORD:payment}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+  grpc:
+    server:
+      port: 9090
+      # reflection регистрируется вручную бином GrpcReflectionService;
+      # если у вашей версии spring-grpc есть автoreflection и запуск упадёт
+      # с дубликатом grpc.reflection.* - удалите ручной бин, а это свойство включите.
+      reflection:
+        enabled: false
+      health:
+        enabled: false
+
+# Основной web-сервер отключён: приложение - чистый gRPC.
+# HTTP слушает только actuator на выделенном management-порту.
+server:
+  port: -1
+
+management:
+  server:
+    port: 8081
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  tracing:
+    sampling:
+      probability: 1.0
+  # OTLP-метрики отключены: у коллектора нет metrics-pipeline (вечный 404).
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          # env содержит базовый URL без пути, путь /v1/traces дописываем здесь.
+          endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318}/v1/traces
+
+resilience4j:
+  retry:
+    instances:
+      auditKafka:
+        max-attempts: 3
+        wait-duration: 200ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2.0
+        enable-randomized-wait: true        # джиттер
+        ignore-exceptions:
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+  circuitbreaker:
+    instances:
+      auditKafka:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        register-health-indicator: true
+
+payment:
+  currencies: [RUB, USD]
+  inbox:
+    max-depth: 500
+    per-tenant-cap: 50
+    worker-pool-size: 4
+    poll-interval: 200ms
+    max-attempts: 5
+  outbox:
+    enabled: true
+    batch-size: 100
+    relay-interval-ms: 500
+    topic: payment.events
+  live:
+    session-buffer: 256
+    redis-channel: payment.live.status
+  reconcile:
+    interval-ms: 300000
+  audit:
+    topic: payment.audit
+    fallback-limit: 1000
+  metrics:
+    refresh-interval-ms: 15000
+    export:
+      enabled: false

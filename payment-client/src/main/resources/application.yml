@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: payment-client
+  grpc:
+    client:
+      channels:
+        payment-server:
+          address: static://${PAYMENT_TARGET:localhost:9090}
+
+payment:
+  client:
+    deadline: 2s
+    demo: true
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      payment-service:
+        sliding-window-size: 20
+        failure-rate-threshold: 50
+        minimum-number-of-calls: 10
+        wait-duration-in-open-state: 10s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  tracing:
+    sampling:
+      probability: 1.0
+  # OTLP-метрики отключены: у коллектора нет metrics-pipeline, метрики
+  # клиенту не нужны - 404 в логах уходят.
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318}/v1/traces

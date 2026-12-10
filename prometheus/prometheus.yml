@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 15s
+scrape_configs:
+  - job_name: payment-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["payment-service:8081", "payment-service-2:8081"]
+  - job_name: payment-client
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["payment-client:8082"]

@@ -1,0 +1,57 @@
+stages:
+  - lint
+  - build
+  - docker
+
+variables:
+  MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
+
+buf-lint:
+  stage: lint
+  image: bufbuild/buf:1.75.0
+  script:
+    - buf lint
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main"
+
+buf-breaking:
+  stage: lint
+  image: bufbuild/buf:1.75.0
+  script:
+    # В образе bufbuild/buf нет git, а breaking по .git#branch его требует
+    - apk add --no-cache git
+    - buf breaking --against ".git#branch=main,subdir=proto-api/src/main/protobuf"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+build:
+  stage: build
+  image: maven:3.9-eclipse-temurin-21
+  script:
+    # Юнит-тесты + сборка всех модулей. Интеграционные тесты (-Pit) - локально:
+    # на шаред-раннерах gitlab.com docker-in-docker ограничен (см. README).
+    - mvn -B -ntp verify
+  cache:
+    key: maven-repo
+    paths:
+      - .m2/repository
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main"
+
+# Опционально: сборка образов тем же multi-stage Dockerfile, что и локально.
+# Требует раннер с Docker (tags: docker). На шаред-раннере не запустится -
+# в этом весь смысл rules: manual, не роняем пайплайн.
+docker-build:
+  stage: docker
+  image: docker:27
+  services:
+    - docker:27-dind
+  script:
+    - docker compose build
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+      when: manual
+  tags:
+    - docker
