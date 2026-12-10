@@ -8,7 +8,9 @@ variables:
 
 buf-lint:
   stage: lint
-  image: bufbuild/buf:1.75.0
+  image:
+    name: bufbuild/buf:1.75.0
+    entrypoint: [""]
   script:
     - buf lint
   rules:
@@ -17,7 +19,9 @@ buf-lint:
 
 buf-breaking:
   stage: lint
-  image: bufbuild/buf:1.75.0
+  image:
+    name: bufbuild/buf:1.75.0
+    entrypoint: [""]
   script:
     # В образе bufbuild/buf нет git, а breaking по .git#branch его требует
     - apk add --no-cache git
